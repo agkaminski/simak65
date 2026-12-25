@@ -21,9 +21,15 @@ install:
 	cp $(LIB) $(INSTALL_PATH)/lib/
 	cp $(HEADER) $(INSTALL_PATH)/include/
 
+# See test/README.md
+test test-core test-functional test-singlestep:
+	$(MAKE) -C test $@
+
 clean:
 	rm -rf build $(LIB)
+	$(MAKE) -C test clean
 
 -include $(OBJ:.o=.d)
 
 .PHONY: all install clean
+.PHONY: test test-core test-functional test-singlestep

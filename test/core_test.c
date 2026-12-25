@@ -1,0 +1,245 @@
+/* SimAK65 tests - known corner cases, reset and interrupts
+ * Copyright A.K. 2026
+ */
+
+#include <stdio.h>
+#include <string.h>
+#include "simak65.h"
+#include "flags.h"
+
+#define CHECK(cond) do { \
+		if (!(cond)) { \
+			printf("    %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+			return 1; \
+		} \
+	} while (0)
+
+#define MAX_ACCESSES 16
+
+struct access {
+	char type;
+	uint16_t addr;
+	uint8_t data;
+};
+
+static uint8_t mem[0x10000];
+static struct access trace[MAX_ACCESSES];
+static unsigned int accesses;
+static struct simak65_cpu cpu;
+
+static void record(char type, uint16_t addr, uint8_t data)
+{
+	if (accesses < MAX_ACCESSES)
+		trace[accesses] = (struct access){ type, addr, data };
+	++accesses;
+}
+
+static uint8_t bus_read(uint16_t addr)
+{
+	record('r', addr, mem[addr]);
+	return mem[addr];
+}
+
+static void bus_write(uint16_t addr, uint8_t data)
+{
+	record('w', addr, data);
+	mem[addr] = data;
+}
+
+static int is_access(unsigned int n, char type, uint16_t addr, uint8_t data)
+{
+	return n < accesses && trace[n].type == type && trace[n].addr == addr && trace[n].data == data;
+}
+
+static void setup(void)
+{
+	memset(mem, 0, sizeof(mem));
+	simak65_init(&cpu);
+	cpu.bus.read = bus_read;
+	cpu.bus.write = bus_write;
+	cpu.reg.pc = 0x0400;
+	cpu.reg.sp = 0xff;
+	accesses = 0;
+}
+
+/* Pointer at $00ff: the high byte comes from $0000, not from $0100 */
+static void setup_zp_wrap(uint8_t opcode, uint8_t operand)
+{
+	mem[0x0400] = opcode;
+	mem[0x0401] = operand;
+	mem[0x00ff] = 0x34;
+	mem[0x0000] = 0x12;
+	mem[0x0100] = 0x56;
+	mem[0x1234] = 0xaa;
+	mem[0x5634] = 0x55;
+}
+
+static int test_indirect_y_wrap(void)
+{
+	setup_zp_wrap(0xb1, 0xff); /* LDA ($ff),Y */
+	simak65_step(&cpu);
+	CHECK(cpu.reg.a == 0xaa);
+	return 0;
+}
+
+static int test_indirect_x_wrap(void)
+{
+	setup_zp_wrap(0xa1, 0xff); /* LDA ($ff,X) */
+	simak65_step(&cpu);
+	CHECK(cpu.reg.a == 0xaa);
+	return 0;
+}
+
+static int test_indirect_x_wrap_indexed(void)
+{
+	setup_zp_wrap(0xa1, 0xfe); /* LDA ($fe,X) */
+	cpu.reg.x = 1;
+	simak65_step(&cpu);
+	CHECK(cpu.reg.a == 0xaa);
+	return 0;
+}
+
+/* NMOS bug: the high byte comes from the start of the same page */
+static int test_jmp_indirect_wrap(void)
+{
+	mem[0x0400] = 0x6c; /* JMP ($02ff) */
+	mem[0x0401] = 0xff;
+	mem[0x0402] = 0x02;
+	mem[0x02ff] = 0x34;
+	mem[0x0200] = 0x12;
+	mem[0x0300] = 0x56;
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x1234);
+	return 0;
+}
+
+static void setup_vectors(void)
+{
+	mem[0xfffa] = 0x11;
+	mem[0xfffb] = 0x90;
+	mem[0xfffc] = 0x22;
+	mem[0xfffd] = 0xa0;
+	mem[0xfffe] = 0x33;
+	mem[0xffff] = 0xb0;
+}
+
+static int test_reset_vector(void)
+{
+	setup_vectors();
+	simak65_rst(&cpu);
+	CHECK(cpu.reg.pc == 0xa022);
+	return 0;
+}
+
+static int test_reset_masks_irq(void)
+{
+	setup_vectors();
+	simak65_rst(&cpu);
+	CHECK(cpu.reg.flags & FLAG_IRQD);
+	return 0;
+}
+
+/* Reset runs the interrupt sequence with the stack writes turned into reads */
+static int test_reset_bus(void)
+{
+	unsigned int i;
+
+	setup_vectors();
+	simak65_rst(&cpu);
+	CHECK(accesses == 7);
+	CHECK(cpu.cycles == 7);
+	for (i = 0; i < 7; ++i)
+		CHECK(trace[i].type == 'r');
+	CHECK(is_access(5, 'r', 0xfffc, 0x22));
+	CHECK(is_access(6, 'r', 0xfffd, 0xa0));
+	return 0;
+}
+
+static int check_interrupt_state(void (*interrupt)(struct simak65_cpu *), uint16_t target)
+{
+	setup_vectors();
+	cpu.reg.pc = 0x1234;
+	cpu.reg.flags = FLAG_CARRY;
+	interrupt(&cpu);
+	CHECK(cpu.reg.pc == target);
+	CHECK(cpu.reg.sp == 0xfc);
+	CHECK(mem[0x01ff] == 0x12);
+	CHECK(mem[0x01fe] == 0x34);
+	CHECK(mem[0x01fd] == (FLAG_ONE | FLAG_CARRY)); /* B is clear */
+	CHECK(cpu.reg.flags & FLAG_IRQD);
+	CHECK(cpu.cycles == 7);
+	return 0;
+}
+
+static int check_interrupt_bus(void (*interrupt)(struct simak65_cpu *), uint16_t vector)
+{
+	setup_vectors();
+	cpu.reg.pc = 0x1234;
+	mem[0x1234] = 0xea;
+	interrupt(&cpu);
+	CHECK(accesses == 7);
+	CHECK(is_access(0, 'r', 0x1234, 0xea));
+	CHECK(is_access(1, 'r', 0x1234, 0xea));
+	CHECK(is_access(2, 'w', 0x01ff, 0x12));
+	CHECK(is_access(3, 'w', 0x01fe, 0x34));
+	CHECK(is_access(4, 'w', 0x01fd, FLAG_ONE));
+	CHECK(is_access(5, 'r', vector, mem[vector]));
+	CHECK(is_access(6, 'r', vector + 1, mem[vector + 1]));
+	return 0;
+}
+
+static int test_irq_state(void)
+{
+	return check_interrupt_state(simak65_irq, 0xb033);
+}
+
+static int test_nmi_state(void)
+{
+	return check_interrupt_state(simak65_nmi, 0x9011);
+}
+
+static int test_irq_bus(void)
+{
+	return check_interrupt_bus(simak65_irq, 0xfffe);
+}
+
+static int test_nmi_bus(void)
+{
+	return check_interrupt_bus(simak65_nmi, 0xfffa);
+}
+
+static const struct {
+	const char *name;
+	int (*run)(void);
+} tests[] = {
+	{ "LDA ($ff),Y wraps the pointer within zero page", test_indirect_y_wrap },
+	{ "LDA ($ff,X) with X=0 wraps the pointer within zero page", test_indirect_x_wrap },
+	{ "LDA ($fe,X) with X=1 wraps the pointer within zero page", test_indirect_x_wrap_indexed },
+	{ "JMP ($02ff) reads the high byte from $0200", test_jmp_indirect_wrap },
+	{ "reset loads PC from $fffc", test_reset_vector },
+	{ "reset sets the I flag", test_reset_masks_irq },
+	{ "reset takes 7 bus cycles", test_reset_bus },
+	{ "IRQ stack, flags, vector and cycle count", test_irq_state },
+	{ "NMI stack, flags, vector and cycle count", test_nmi_state },
+	{ "IRQ bus sequence", test_irq_bus },
+	{ "NMI bus sequence", test_nmi_bus },
+};
+
+int main(void)
+{
+	const unsigned int count = sizeof(tests) / sizeof(tests[0]);
+	unsigned int i, failed = 0;
+
+	for (i = 0; i < count; ++i) {
+		int result;
+
+		setup();
+		result = tests[i].run();
+		failed += result;
+		printf("%s %s\n", result ? "FAIL" : "ok  ", tests[i].name);
+	}
+
+	printf("core: %u of %u tests passed\n", count - failed, count);
+
+	return failed != 0;
+}
