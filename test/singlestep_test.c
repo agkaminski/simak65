@@ -222,16 +222,20 @@ static void record(char type, uint16_t addr, uint8_t data)
 	++tracesz;
 }
 
-static uint8_t bus_read(uint16_t addr)
+static uint8_t bus_read(void *ctx, uint16_t addr)
 {
-	record('r', addr, mem[addr]);
-	return mem[addr];
+	const uint8_t *ram = ctx;
+
+	record('r', addr, ram[addr]);
+	return ram[addr];
 }
 
-static void bus_write(uint16_t addr, uint8_t data)
+static void bus_write(void *ctx, uint16_t addr, uint8_t data)
 {
+	uint8_t *ram = ctx;
+
 	record('w', addr, data);
-	mem[addr] = data;
+	ram[addr] = data;
 }
 
 static void run_test(const struct state *initial, struct simak65_cpu *cpu)
@@ -244,6 +248,7 @@ static void run_test(const struct state *initial, struct simak65_cpu *cpu)
 
 	cpu->bus.read = bus_read;
 	cpu->bus.write = bus_write;
+	cpu->bus.ctx = mem;
 	simak65_init(cpu);
 	cpu->reg.pc = initial->pc;
 	cpu->reg.sp = initial->s;

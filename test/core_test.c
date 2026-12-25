@@ -34,16 +34,20 @@ static void record(char type, uint16_t addr, uint8_t data)
 	++accesses;
 }
 
-static uint8_t bus_read(uint16_t addr)
+static uint8_t bus_read(void *ctx, uint16_t addr)
 {
-	record('r', addr, mem[addr]);
-	return mem[addr];
+	const uint8_t *ram = ctx;
+
+	record('r', addr, ram[addr]);
+	return ram[addr];
 }
 
-static void bus_write(uint16_t addr, uint8_t data)
+static void bus_write(void *ctx, uint16_t addr, uint8_t data)
 {
+	uint8_t *ram = ctx;
+
 	record('w', addr, data);
-	mem[addr] = data;
+	ram[addr] = data;
 }
 
 static int is_access(unsigned int n, char type, uint16_t addr, uint8_t data)
@@ -56,6 +60,7 @@ static void setup(void)
 	memset(mem, 0, sizeof(mem));
 	cpu.bus.read = bus_read;
 	cpu.bus.write = bus_write;
+	cpu.bus.ctx = mem;
 	simak65_init(&cpu);
 
 	/* Don't let the reset done by init affect the results */

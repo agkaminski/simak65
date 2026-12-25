@@ -12,14 +12,18 @@
 
 static uint8_t mem[0x10000];
 
-static uint8_t bus_read(uint16_t addr)
+static uint8_t bus_read(void *ctx, uint16_t addr)
 {
-	return mem[addr];
+	const uint8_t *ram = ctx;
+
+	return ram[addr];
 }
 
-static void bus_write(uint16_t addr, uint8_t data)
+static void bus_write(void *ctx, uint16_t addr, uint8_t data)
 {
-	mem[addr] = data;
+	uint8_t *ram = ctx;
+
+	ram[addr] = data;
 }
 
 int main(int argc, char *argv[])
@@ -42,6 +46,7 @@ int main(int argc, char *argv[])
 
 	cpu.bus.read = bus_read;
 	cpu.bus.write = bus_write;
+	cpu.bus.ctx = mem;
 	simak65_init(&cpu);
 	cpu.reg.pc = START_ADDR;
 	cpu.reg.sp = 0xff;
