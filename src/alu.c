@@ -1,5 +1,5 @@
 /* SimAK65 arithmetic-logic unit
- * Copyright A.K. 2018, 2023
+ * Copyright A.K. 2018, 2023, 2026
  */
 
 #include "error.h"
