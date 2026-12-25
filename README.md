@@ -9,10 +9,16 @@ invalid opcodes are decoded as `nop`.
 There are no dependencies, only `make` and `gcc` are needed. Simply type `make` to build the library.
 It can be installed to `/usr/local/lib` via `sudo make install`, along with the api header (to `/usr/local/include`).
 
+## Tests
+
+`make test` runs the quick tests, `make test-singlestep` compares each instruction with the NMOS 6502 cycle
+by cycle. See [test/README.md](test/README.md) for details.
+
 ## Repository layout
 
 - `include` - public API header,
-- `src` - library sources and internal headers.
+- `src` - library sources and internal headers,
+- `test` - tests.
 
 ## API
 
