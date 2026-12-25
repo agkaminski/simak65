@@ -1012,8 +1012,8 @@ void exec_rst(struct simak65_cpu *cpu)
 	(void)bus_read(cpu, 0x0100 | (cpu->reg.sp - 1));
 	(void)bus_read(cpu, 0x0100 | (cpu->reg.sp - 2));
 
-	cpu->reg.flags = FLAG_ONE | FLAG_IRQD;
-	cpu->reg.sp = 0xff;
+	cpu->reg.flags |= FLAG_ONE | FLAG_IRQD;
+	cpu->reg.sp -= 3;
 
 	cpu->reg.pc = bus_read(cpu, RST_VECTOR);
 	cpu->reg.pc |= (u16)bus_read(cpu, RST_VECTOR + 1) << 8;
