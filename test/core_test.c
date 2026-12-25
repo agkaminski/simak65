@@ -54,11 +54,15 @@ static int is_access(unsigned int n, char type, uint16_t addr, uint8_t data)
 static void setup(void)
 {
 	memset(mem, 0, sizeof(mem));
-	simak65_init(&cpu);
 	cpu.bus.read = bus_read;
 	cpu.bus.write = bus_write;
+	simak65_init(&cpu);
+
+	/* Don't let the reset done by init affect the results */
 	cpu.reg.pc = 0x0400;
 	cpu.reg.sp = 0xff;
+	cpu.reg.flags = 0;
+	cpu.cycles = 0;
 	accesses = 0;
 }
 
@@ -121,6 +125,15 @@ static void setup_vectors(void)
 	mem[0xfffd] = 0xa0;
 	mem[0xfffe] = 0x33;
 	mem[0xffff] = 0xb0;
+}
+
+static int test_init(void)
+{
+	setup_vectors();
+	simak65_init(&cpu);
+	CHECK(cpu.reg.pc == 0xa022);
+	CHECK(cpu.reg.flags & FLAG_IRQD);
+	return 0;
 }
 
 static int test_reset_vector(void)
@@ -216,6 +229,7 @@ static const struct {
 	{ "LDA ($ff,X) with X=0 wraps the pointer within zero page", test_indirect_x_wrap },
 	{ "LDA ($fe,X) with X=1 wraps the pointer within zero page", test_indirect_x_wrap_indexed },
 	{ "JMP ($02ff) reads the high byte from $0200", test_jmp_indirect_wrap },
+	{ "init resets the CPU", test_init },
 	{ "reset loads PC from $fffc", test_reset_vector },
 	{ "reset sets the I flag", test_reset_masks_irq },
 	{ "reset takes 7 bus cycles", test_reset_bus },

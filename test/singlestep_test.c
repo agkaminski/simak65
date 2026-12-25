@@ -242,15 +242,16 @@ static void run_test(const struct state *initial, struct simak65_cpu *cpu)
 	for (i = 0; i < initial->ramsz; ++i)
 		mem[initial->ram[i].addr] = initial->ram[i].data;
 
-	simak65_init(cpu);
 	cpu->bus.read = bus_read;
 	cpu->bus.write = bus_write;
+	simak65_init(cpu);
 	cpu->reg.pc = initial->pc;
 	cpu->reg.sp = initial->s;
 	cpu->reg.a = initial->a;
 	cpu->reg.x = initial->x;
 	cpu->reg.y = initial->y;
 	cpu->reg.flags = initial->p;
+	cpu->cycles = 0;
 	tracesz = 0;
 
 	simak65_step(cpu);

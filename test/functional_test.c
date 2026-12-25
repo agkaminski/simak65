@@ -40,9 +40,9 @@ int main(int argc, char *argv[])
 	}
 	fclose(file);
 
-	simak65_init(&cpu);
 	cpu.bus.read = bus_read;
 	cpu.bus.write = bus_write;
+	simak65_init(&cpu);
 	cpu.reg.pc = START_ADDR;
 	cpu.reg.sp = 0xff;
 
