@@ -946,7 +946,7 @@ static const exec_func_t exec_instr[] = {
 
 void exec_execute(struct simak65_cpu *cpu, enum opcode instruction, enum argtype argtype, u8 *args)
 {
-	if (instruction > sizeof(exec_instr) / sizeof(exec_instr[0])) {
+	if (instruction >= sizeof(exec_instr) / sizeof(exec_instr[0])) {
 		FATAL("Tried to execute unknown instruction %u", instruction);
 	}
 
