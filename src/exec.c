@@ -3,6 +3,7 @@
  */
 
 #include "error.h"
+#include "bus.h"
 #include "exec.h"
 #include "alu.h"
 #include "flags.h"
@@ -24,7 +25,7 @@ static void exec_push(struct simak65_cpu *cpu, u8 data)
 
 	DEBUG("Pushing 0x%02x to stack: 0x%04x", data, addr);
 
-	cpu->bus.write(addr, data);
+	bus_write(cpu, addr, data);
 }
 
 static u8 exec_pop(struct simak65_cpu *cpu)
@@ -38,7 +39,7 @@ static u8 exec_pop(struct simak65_cpu *cpu)
 	if (cpu->reg.sp == 0)
 		WARN("Stack pointer wrap-around");
 
-	data = cpu->bus.read(addr);
+	data = bus_read(cpu, addr);
 
 	DEBUG("Popped 0x%02x from stack: 0x%04x", data, addr);
 
@@ -52,12 +53,10 @@ static void exec_adc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	cpu->reg.a = alu_add(cpu->reg.a, arg, &cpu->reg.flags);
@@ -72,12 +71,10 @@ static void exec_and(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	cpu->reg.a = alu_and(cpu->reg.a, arg, &cpu->reg.flags);
@@ -93,12 +90,10 @@ static void exec_asl(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	result = alu_asl(arg, 0, &cpu->reg.flags);
@@ -106,8 +101,7 @@ static void exec_asl(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing ASL of 0x%02x, result 0x%02x", arg, result);
 
 	if (argtype == arg_addr) {
-		cpu->bus.write(addr, result);
-		cpu->cycles += 1;
+		bus_write(cpu, addr, result);
 	}
 	else {
 		cpu->reg.a = result;
@@ -129,7 +123,6 @@ static void exec_bcc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 			FATAL("Tight loop");
 #endif
 		cpu->reg.pc = addr;
-		cpu->cycles += 1;
 	}
 	else {
 		DEBUG("BCC branch not taken");
@@ -151,7 +144,6 @@ static void exec_bcs(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 			FATAL("Tight loop");
 #endif
 		cpu->reg.pc = addr;
-		cpu->cycles += 1;
 	}
 	else {
 		DEBUG("BCS branch not taken");
@@ -173,7 +165,6 @@ static void exec_beq(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 			FATAL("Tight loop");
 #endif
 		cpu->reg.pc = addr;
-		cpu->cycles += 1;
 	}
 	else {
 		DEBUG("BEQ branch not taken");
@@ -187,12 +178,10 @@ static void exec_bit(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	alu_bit(cpu->reg.a, arg, &cpu->reg.flags);
@@ -215,7 +204,6 @@ static void exec_bmi(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 			FATAL("Tight loop");
 #endif
 		cpu->reg.pc = addr;
-		cpu->cycles += 1;
 	}
 	else {
 		DEBUG("BMI branch not taken");
@@ -237,7 +225,6 @@ static void exec_bne(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 			FATAL("Tight loop");
 #endif
 		cpu->reg.pc = addr;
-		cpu->cycles += 1;
 	}
 	else {
 		DEBUG("BNE branch not taken");
@@ -259,7 +246,6 @@ static void exec_bpl(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 			FATAL("Tight loop");
 #endif
 		cpu->reg.pc = addr;
-		cpu->cycles += 1;
 	}
 	else {
 		DEBUG("BPL branch not taken");
@@ -284,14 +270,12 @@ static void exec_brk(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	cpu->reg.flags |= FLAG_IRQD;
 
-	addr = cpu->bus.read(IRQ_VECTOR);
-	addr |= ((u16)cpu->bus.read(IRQ_VECTOR + 1) << 8);
+	addr = bus_read(cpu, IRQ_VECTOR);
+	addr |= ((u16)bus_read(cpu, IRQ_VECTOR + 1) << 8);
 
 	DEBUG("Performing BRK, old pc: 0x%04x, new pc: 0x%04x", cpu->reg.pc, addr);
 
 	cpu->reg.pc = addr;
-
-	cpu->cycles += 4;
 }
 
 static void exec_bvc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -309,7 +293,6 @@ static void exec_bvc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 			FATAL("Tight loop");
 #endif
 		cpu->reg.pc = addr;
-		cpu->cycles += 1;
 	}
 	else {
 		DEBUG("BVC branch not taken");
@@ -331,7 +314,6 @@ static void exec_bvs(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 			FATAL("Tight loop");
 #endif
 		cpu->reg.pc = addr;
-		cpu->cycles += 1;
 	}
 	else {
 		DEBUG("BVS branch not taken");
@@ -347,8 +329,6 @@ static void exec_clc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.flags &= ~FLAG_CARRY;
 
 	DEBUG("Performing CLC");
-
-	cpu->cycles += 1;
 }
 
 static void exec_cld(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -359,8 +339,6 @@ static void exec_cld(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.flags &= ~FLAG_BCD;
 
 	DEBUG("Performing CLD");
-
-	cpu->cycles += 1;
 }
 
 static void exec_cli(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -371,8 +349,6 @@ static void exec_cli(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.flags &= ~FLAG_IRQD;
 
 	DEBUG("Performing CLI");
-
-	cpu->cycles += 1;
 }
 
 static void exec_clv(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -383,8 +359,6 @@ static void exec_clv(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.flags &= ~FLAG_OVRF;
 
 	DEBUG("Performing CLV");
-
-	cpu->cycles += 1;
 }
 
 static void exec_cmp(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -394,12 +368,10 @@ static void exec_cmp(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	alu_cmp(cpu->reg.a, arg, &cpu->reg.flags);
@@ -414,12 +386,10 @@ static void exec_cpx(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	alu_cmp(cpu->reg.x, arg, &cpu->reg.flags);
@@ -434,12 +404,10 @@ static void exec_cpy(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	alu_cmp(cpu->reg.y, arg, &cpu->reg.flags);
@@ -455,12 +423,10 @@ static void exec_dec(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	result = alu_dec(arg, 0, &cpu->reg.flags);
@@ -468,8 +434,7 @@ static void exec_dec(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing DEC of 0x%02x, result 0x%02x", arg, result);
 
 	if (argtype == arg_addr) {
-		cpu->bus.write(addr, result);
-		cpu->cycles += 1;
+		bus_write(cpu, addr, result);
 	}
 	else {
 		cpu->reg.a = result;
@@ -484,8 +449,6 @@ static void exec_dex(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.x = alu_dec(cpu->reg.x, 0, &cpu->reg.flags);
 
 	DEBUG("Performing DEX, result 0x%02x", cpu->reg.x);
-
-	cpu->cycles += 1;
 }
 
 static void exec_dey(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -496,8 +459,6 @@ static void exec_dey(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.y = alu_dec(cpu->reg.y, 0, &cpu->reg.flags);
 
 	DEBUG("Performing DEY, result 0x%02x", cpu->reg.y);
-
-	cpu->cycles += 1;
 }
 
 static void exec_eor(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -507,12 +468,10 @@ static void exec_eor(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	cpu->reg.a = alu_eor(cpu->reg.a, arg, &cpu->reg.flags);
@@ -528,12 +487,10 @@ static void exec_inc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	result = alu_inc(arg, 0, &cpu->reg.flags);
@@ -541,8 +498,7 @@ static void exec_inc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing INC of 0x%02x, result 0x%02x", arg, result);
 
 	if (argtype == arg_addr) {
-		cpu->bus.write(addr, result);
-		cpu->cycles += 1;
+		bus_write(cpu, addr, result);
 	}
 	else {
 		cpu->reg.a = result;
@@ -557,8 +513,6 @@ static void exec_inx(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.x = alu_inc(cpu->reg.x, 0, &cpu->reg.flags);
 
 	DEBUG("Performing INX, result 0x%02x", cpu->reg.x);
-
-	cpu->cycles += 1;
 }
 
 static void exec_iny(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -569,8 +523,6 @@ static void exec_iny(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.y = alu_inc(cpu->reg.y, 0, &cpu->reg.flags);
 
 	DEBUG("Performing INY, result 0x%02x", cpu->reg.y);
-
-	cpu->cycles += 1;
 }
 
 static void exec_jmp(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -584,8 +536,6 @@ static void exec_jmp(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing JMP, old pc: 0x%04x, new pc: 0x%04x", cpu->reg.pc, addr);
 
 	cpu->reg.pc = addr;
-
-	cpu->cycles += 1;
 }
 
 static void exec_jsr(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -604,8 +554,6 @@ static void exec_jsr(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing JSR, old pc: 0x%04x, new pc: 0x%04x", cpu->reg.pc, addr);
 
 	cpu->reg.pc = addr;
-
-	cpu->cycles += 2;
 }
 
 static void exec_lda(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -615,12 +563,10 @@ static void exec_lda(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	DEBUG("Performing LDA of 0x%02x", arg);
@@ -635,12 +581,10 @@ static void exec_ldx(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	DEBUG("Performing LDX of 0x%02x", arg);
@@ -655,12 +599,10 @@ static void exec_ldy(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	DEBUG("Performing LDY of 0x%02x", arg);
@@ -676,12 +618,10 @@ static void exec_lsr(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	result = alu_lsr(arg, 0, &cpu->reg.flags);
@@ -689,8 +629,7 @@ static void exec_lsr(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing LSR of 0x%02x, result 0x%02x", arg, result);
 
 	if (argtype == arg_addr) {
-		cpu->bus.write(addr, result);
-		cpu->cycles += 1;
+		bus_write(cpu, addr, result);
 	}
 	else {
 		cpu->reg.a = result;
@@ -702,8 +641,6 @@ static void exec_nop(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	(void)cpu;
 	(void)argtype;
 	(void)args;
-
-	cpu->cycles += 1;
 }
 
 static void exec_ora(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -713,12 +650,10 @@ static void exec_ora(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	cpu->reg.a = alu_or(cpu->reg.a, arg, &cpu->reg.flags);
@@ -734,8 +669,6 @@ static void exec_pha(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	exec_push(cpu, cpu->reg.a);
 
 	DEBUG("Performing PHA");
-
-	cpu->cycles += 2;
 }
 
 static void exec_php(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -751,8 +684,6 @@ static void exec_php(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	exec_push(cpu, flags);
 
 	DEBUG("Performing PHP");
-
-	cpu->cycles += 2;
 }
 
 static void exec_pla(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -763,8 +694,6 @@ static void exec_pla(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.a = alu_load(exec_pop(cpu), 0, &cpu->reg.flags);
 
 	DEBUG("Performing PLA");
-
-	cpu->cycles += 2;
 }
 
 static void exec_plp(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -776,8 +705,6 @@ static void exec_plp(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.flags &= FLAG_CARRY | FLAG_ZERO | FLAG_IRQD | FLAG_BCD | FLAG_OVRF | FLAG_SIGN;
 
 	DEBUG("Performing PLP");
-
-	cpu->cycles += 2;
 }
 
 static void exec_rol(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -788,12 +715,10 @@ static void exec_rol(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	result = alu_rol(arg, 0, &cpu->reg.flags);
@@ -801,8 +726,7 @@ static void exec_rol(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing ROL of 0x%02x, result 0x%02x", arg, result);
 
 	if (argtype == arg_addr) {
-		cpu->bus.write(addr, result);
-		cpu->cycles += 1;
+		bus_write(cpu, addr, result);
 	}
 	else {
 		cpu->reg.a = result;
@@ -817,12 +741,10 @@ static void exec_ror(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	result = alu_ror(arg, 0, &cpu->reg.flags);
@@ -830,8 +752,7 @@ static void exec_ror(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing ROR of 0x%02x, result 0x%02x", arg, result);
 
 	if (argtype == arg_addr) {
-		cpu->bus.write(addr, result);
-		cpu->cycles += 1;
+		bus_write(cpu, addr, result);
 	}
 	else {
 		cpu->reg.a = result;
@@ -854,8 +775,6 @@ static void exec_rti(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing RTI, old pc: 0x%04x, new pc: 0x%04x", cpu->reg.pc, addr);
 
 	cpu->reg.pc = addr;
-
-	cpu->cycles += 3;
 }
 
 static void exec_rts(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -872,8 +791,6 @@ static void exec_rts(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	DEBUG("Performing RTS, old pc: 0x%04x, new pc: 0x%04x", cpu->reg.pc, addr);
 
 	cpu->reg.pc = addr;
-
-	cpu->cycles += 2;
 }
 
 static void exec_sbc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -883,12 +800,10 @@ static void exec_sbc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	if (argtype == arg_addr) {
 		addr = ((u16)args[1] << 8) | args[0];
-		arg = cpu->bus.read(addr);
-		cpu->cycles += 2;
+		arg = bus_read(cpu, addr);
 	}
 	else {
 		arg = args[0];
-		cpu->cycles += 1;
 	}
 
 	cpu->reg.a = alu_sub(cpu->reg.a, arg, &cpu->reg.flags);
@@ -904,8 +819,6 @@ static void exec_sec(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.flags |= FLAG_CARRY;
 
 	DEBUG("Executing SEC");
-
-	cpu->cycles += 1;
 }
 
 static void exec_sed(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -916,8 +829,6 @@ static void exec_sed(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.flags |= FLAG_BCD;
 
 	DEBUG("Executing SED");
-
-	cpu->cycles += 1;
 }
 
 static void exec_sei(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -928,8 +839,6 @@ static void exec_sei(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.flags |= FLAG_IRQD;
 
 	DEBUG("Executing SEI");
-
-	cpu->cycles += 1;
 }
 
 static void exec_sta(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -941,11 +850,9 @@ static void exec_sta(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	addr = ((u16)args[1] << 8) | args[0];
 
-	cpu->bus.write(addr, cpu->reg.a);
+	bus_write(cpu, addr, cpu->reg.a);
 
 	DEBUG("Stored A register at 0x%04x", addr);
-
-	cpu->cycles += 2;
 }
 
 static void exec_stx(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -957,11 +864,9 @@ static void exec_stx(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	addr = ((u16)args[1] << 8) | args[0];
 
-	cpu->bus.write(addr, cpu->reg.x);
+	bus_write(cpu, addr, cpu->reg.x);
 
 	DEBUG("Stored X register at 0x%04x", addr);
-
-	cpu->cycles += 2;
 }
 
 static void exec_sty(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -973,11 +878,9 @@ static void exec_sty(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 
 	addr = ((u16)args[1] << 8) | args[0];
 
-	cpu->bus.write(addr, cpu->reg.y);
+	bus_write(cpu, addr, cpu->reg.y);
 
 	DEBUG("Stored Y register at 0x%04x", addr);
-
-	cpu->cycles += 2;
 }
 
 static void exec_tax(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -988,8 +891,6 @@ static void exec_tax(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.x = alu_load(cpu->reg.a, 0, &cpu->reg.flags);
 
 	DEBUG("Executing TAX");
-
-	cpu->cycles += 1;
 }
 
 static void exec_tay(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -1000,8 +901,6 @@ static void exec_tay(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.y = alu_load(cpu->reg.a, 0, &cpu->reg.flags);
 
 	DEBUG("Executing TAY");
-
-	cpu->cycles += 1;
 }
 
 static void exec_tsx(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -1012,8 +911,6 @@ static void exec_tsx(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.x = alu_load(cpu->reg.sp, 0, &cpu->reg.flags);
 
 	DEBUG("Executing TSX");
-
-	cpu->cycles += 1;
 }
 
 static void exec_txa(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -1024,8 +921,6 @@ static void exec_txa(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.a = alu_load(cpu->reg.x, 0, &cpu->reg.flags);
 
 	DEBUG("Executing TXA");
-
-	cpu->cycles += 1;
 }
 
 static void exec_txs(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -1036,8 +931,6 @@ static void exec_txs(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.sp = cpu->reg.x;
 
 	DEBUG("Executing TXS");
-
-	cpu->cycles += 1;
 }
 
 static void exec_tya(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
@@ -1048,8 +941,6 @@ static void exec_tya(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	cpu->reg.a = alu_load(cpu->reg.y, 0, &cpu->reg.flags);
 
 	DEBUG("Executing TYA");
-
-	cpu->cycles += 1;
 }
 
 typedef void (*exec_func_t)(struct simak65_cpu *, enum argtype, u8 *);
@@ -1086,12 +977,10 @@ void exec_irq(struct simak65_cpu *cpu)
 	flags &= ~FLAG_BRK;
 	exec_push(cpu, flags);
 
-	cpu->reg.pc = cpu->bus.read(IRQ_VECTOR);
-	cpu->reg.pc |= (u16)cpu->bus.read(IRQ_VECTOR + 1) << 8;
+	cpu->reg.pc = bus_read(cpu, IRQ_VECTOR);
+	cpu->reg.pc |= (u16)bus_read(cpu, IRQ_VECTOR + 1) << 8;
 
 	cpu->reg.flags |= FLAG_IRQD;
-
-	cpu->cycles += 7;
 }
 
 void exec_nmi(struct simak65_cpu *cpu)
@@ -1108,12 +997,10 @@ void exec_nmi(struct simak65_cpu *cpu)
 	flags &= ~FLAG_BRK;
 	exec_push(cpu, flags);
 
-	cpu->reg.pc = cpu->bus.read(NMI_VECTOR);
-	cpu->reg.pc |= (u16)cpu->bus.read(NMI_VECTOR + 1) << 8;
+	cpu->reg.pc = bus_read(cpu, NMI_VECTOR);
+	cpu->reg.pc |= (u16)bus_read(cpu, NMI_VECTOR + 1) << 8;
 
 	cpu->reg.flags |= FLAG_IRQD;
-
-	cpu->cycles += 7;
 }
 
 void exec_rst(struct simak65_cpu *cpu)
@@ -1126,8 +1013,6 @@ void exec_rst(struct simak65_cpu *cpu)
 	cpu->reg.flags = FLAG_ONE | FLAG_IRQD;
 	cpu->reg.sp = 0xff;
 
-	cpu->reg.pc = cpu->bus.read(RST_VECTOR);
-	cpu->reg.pc |= (u16)cpu->bus.read(RST_VECTOR + 1) << 8;
-
-	cpu->cycles += 4;
+	cpu->reg.pc = bus_read(cpu, RST_VECTOR);
+	cpu->reg.pc |= (u16)bus_read(cpu, RST_VECTOR + 1) << 8;
 }
