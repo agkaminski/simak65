@@ -25,74 +25,66 @@ void alu_flags(u8 result, u8 *flags, u8 mask)
 
 u8 alu_add(u8 a, u8 b, u8 *flags)
 {
-	u16 result, ai, bi;
-	u8 carry_in = !!(*flags & FLAG_CARRY);
+	u16 result;
+	u8 low, carry_in = !!(*flags & FLAG_CARRY);
 
-	ai = (u16)a;
-	bi = (u16)b;
+	alu_flags(a + b + carry_in, flags, FLAG_ZERO);
 
-	result = ai + bi + carry_in;
+	low = (a & 0xf) + (b & 0xf) + carry_in;
+	if ((*flags & FLAG_BCD) && (low > 9))
+		low = ((low + 6) & 0xf) + 0x10;
+	result = (a & 0xf0) + (b & 0xf0) + low;
 
-	if (*flags & FLAG_BCD) {
-		if ((ai & 0xf) + (bi & 0xf) + carry_in > 9)
-			result += 0x06;
-
-		if ((result >> 4) > 9)
-			result += 0x60;
-	}
-
-	if (result < ai || result < bi || (result & 0xff00) != 0)
-		*flags |= FLAG_CARRY;
-	else
-		*flags &= ~FLAG_CARRY;
-
-	alu_flags(result & 0xff, flags, FLAG_SIGN | FLAG_ZERO);
-
-	if ((ai ^ result) & (bi ^ result) & 0x80)
+	alu_flags(result, flags, FLAG_SIGN);
+	if ((a ^ result) & (b ^ result) & 0x80)
 		*flags |= FLAG_OVRF;
 	else
 		*flags &= ~FLAG_OVRF;
 
-	DEBUG("0x%02x + 0x%02x + %d = 0x%02x, flags 0x%02x", ai & 0xff, bi & 0xff, carry_in, result & 0xff, *flags);
+	if ((*flags & FLAG_BCD) && (result > 0x9f))
+		result += 0x60;
+
+	if ((result & 0xff00) != 0)
+		*flags |= FLAG_CARRY;
+	else
+		*flags &= ~FLAG_CARRY;
+
+	DEBUG("0x%02x + 0x%02x + %d = 0x%02x, flags 0x%02x", a, b, carry_in, result & 0xff, *flags);
 
 	return result & 0xff;
 }
 
 u8 alu_sub(u8 a, u8 b, u8 *flags)
 {
-	u16 result, ai, bi;
-	u8 carry_in = !!(*flags & FLAG_CARRY);
+	u16 result;
+	u8 bin, carry_in = !!(*flags & FLAG_CARRY);
+	int low;
 
-	ai = (u16)a;
+	bin = result = a - b - !carry_in;
 
-	if (*flags & FLAG_BCD)
-		bi = (u16)((0x99 - b) & 0xff);
-	else
-		bi = (u16)(~b & 0xff);
-
-	result = ai + bi + carry_in;
+	alu_flags(bin, flags, FLAG_SIGN | FLAG_ZERO);
 
 	if (*flags & FLAG_BCD) {
-		if ((ai & 0xf) + (bi & 0xf) + carry_in > 9)
-			result += 0x06;
+		low = (a & 0xf) - (b & 0xf) - !carry_in;
+		if (low < 0)
+			low = ((low - 6) & 0xf) - 0x10;
+		result = (a & 0xf0) - (b & 0xf0) + low;
 
-		if ((result >> 4) > 9)
-			result += 0x60;
+		if (result & 0x8000)
+			result -= 0x60;
 	}
 
-	if (result < ai || result < bi || (result & 0xff00) != 0)
-		*flags |= FLAG_CARRY;
-	else
-		*flags &= ~FLAG_CARRY;
-
-	alu_flags(result & 0xff, flags, FLAG_SIGN | FLAG_ZERO);
-
-	if ((ai ^ result) & (bi ^ result) & 0x80)
+	if ((a ^ b) & (a ^ bin) & 0x80)
 		*flags |= FLAG_OVRF;
 	else
 		*flags &= ~FLAG_OVRF;
 
-	DEBUG("0x%02x - 0x%02x + %d = 0x%02x, flags 0x%02x", ai & 0xff, bi & 0xff, carry_in, result & 0xff, *flags);
+	if ((result & 0xff00) == 0)
+		*flags |= FLAG_CARRY;
+	else
+		*flags &= ~FLAG_CARRY;
+
+	DEBUG("0x%02x - 0x%02x + %d = 0x%02x, flags 0x%02x", a, b, carry_in, result & 0xff, *flags);
 
 	return result & 0xff;
 }
