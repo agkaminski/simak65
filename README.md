@@ -48,7 +48,7 @@ Execute the interrupt.
 ### void simak65_init(struct simak65_cpu *cpu)
 
 Initialize the library and the cpu state. The `bus` substructure of the CPU state has to be populated
-by the user.
+by the user before the `simak65_init` is invoked.
 
 ## License
 

@@ -35,11 +35,6 @@ void simak65_irq(struct simak65_cpu *cpu)
 
 void simak65_init(struct simak65_cpu *cpu)
 {
-	cpu->reg.pc = 0;
-	cpu->reg.a = 0;
-	cpu->reg.x = 0;
-	cpu->reg.y = 0;
-	cpu->reg.sp = 0;
-	cpu->reg.flags = 0;
 	cpu->cycles = 0;
+	exec_rst(cpu);
 }
