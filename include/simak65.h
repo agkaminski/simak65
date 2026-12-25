@@ -19,8 +19,9 @@ struct simak65_cpu {
 
 	/* This struct has to be populated by the user */
 	struct {
-		uint8_t (*read)(uint16_t address);
-		void (*write)(uint16_t address, uint8_t byte);
+		uint8_t (*read)(void *ctx, uint16_t address);
+		void (*write)(void *ctx, uint16_t address, uint8_t byte);
+		void *ctx;
 	} bus;
 	unsigned long cycles;
 };
