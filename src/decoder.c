@@ -16,7 +16,7 @@ static const struct opinfo decoder_table[] = {
 	{CLC, mode_imp}, {ORA, mode_aby}, {NOP, mode_imp}, {NOP, mode_imp},
 	{NOP, mode_imp}, {ORA, mode_abx}, {ASL, mode_abx}, {NOP, mode_imp},
 
-	{JSR, mode_abs}, {AND, mode_inx}, {NOP, mode_imp}, {NOP, mode_imp},
+	{JSR, mode_jsr}, {AND, mode_inx}, {NOP, mode_imp}, {NOP, mode_imp},
 	{BIT, mode_zp},  {AND, mode_zp},  {ROL, mode_zp},  {NOP, mode_imp},
 	{PLP, mode_imp}, {AND, mode_imm}, {ROL, mode_acc}, {NOP, mode_imp},
 	{BIT, mode_abs}, {AND, mode_abs}, {ROL, mode_abs}, {NOP, mode_imp},

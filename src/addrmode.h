@@ -13,7 +13,7 @@ enum argtype { arg_none, arg_byte, arg_addr };
 
 u8 addrmode_nextpc(struct simak65_cpu *cpu);
 
-enum argtype addrmode_getArgs(struct simak65_cpu *cpu, u8 *args, enum addrmode mode);
+enum argtype addrmode_getArgs(struct simak65_cpu *cpu, u8 *args, const struct opinfo *op);
 
 #endif /* SIMAK65_ADDRMODE_H_ */
 

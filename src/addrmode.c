@@ -8,12 +8,30 @@
 #include "decoder.h"
 #include "simak65.h"
 
+static int isWriteBack(enum opcode op)
+{
+	switch (op) {
+		case ASL:
+		case DEC:
+		case LSR:
+		case INC:
+		case ROL:
+		case ROR:
+		case STA:
+			return 1;
+		default:
+			return 0;
+	}
+}
 
 static enum argtype modeAcc(struct simak65_cpu *cpu, u8 *args)
 {
 	args[0] = cpu->reg.a;
 
 	DEBUG("Accumulator mode, args : 0x%02x", args[0]);
+
+	/* Dummy access */
+	(void)bus_read(cpu, cpu->reg.pc);
 
 	return arg_byte;
 }
@@ -28,13 +46,19 @@ static enum argtype modeAbsolute(struct simak65_cpu *cpu, u8 *args)
 	return arg_addr;
 }
 
-static enum argtype modeAbsoluteX(struct simak65_cpu *cpu, u8 *args)
+static enum argtype modeAbsoluteX(struct simak65_cpu *cpu, u8 *args, int writeBack)
 {
-	u16 addr;
+	u16 low, high, addr;
 
-	addr = addrmode_nextpc(cpu);
-	addr |= (u16)addrmode_nextpc(cpu) << 8;
-	addr += cpu->reg.x;
+	low = addrmode_nextpc(cpu) + cpu->reg.x;
+	high = addrmode_nextpc(cpu);
+
+	if (writeBack || (low > 0xff)) {
+		/* Dummy access */
+		(void)bus_read(cpu, (high << 8) | (low & 0xff));
+	}
+
+	addr = (high << 8) + low;
 
 	args[0] = addr & 0xff;
 	args[1] = (addr >> 8) & 0xff;
@@ -44,13 +68,19 @@ static enum argtype modeAbsoluteX(struct simak65_cpu *cpu, u8 *args)
 	return arg_addr;
 }
 
-static enum argtype modeAbsoluteY(struct simak65_cpu *cpu, u8 *args)
+static enum argtype modeAbsoluteY(struct simak65_cpu *cpu, u8 *args, int writeBack)
 {
-	u16 addr;
+	u16 low, high, addr;
 
-	addr = addrmode_nextpc(cpu);
-	addr |= (u16)addrmode_nextpc(cpu) << 8;
-	addr += cpu->reg.y;
+	low = addrmode_nextpc(cpu) + cpu->reg.y;
+	high = addrmode_nextpc(cpu);
+
+	if (writeBack || (low > 0xff)) {
+		/* Dummy access */
+		(void)bus_read(cpu, (high << 8) | (low & 0xff));
+	}
+
+	addr = (high << 8) + low;
 
 	args[0] = addr & 0xff;
 	args[1] = (addr >> 8) & 0xff;
@@ -76,6 +106,9 @@ static enum argtype modeImplicant(struct simak65_cpu *cpu, u8 *args)
 
 	DEBUG("Implicant mode, no args");
 
+	/* Dummy access */
+	(void)bus_read(cpu, cpu->reg.pc);
+
 	return arg_none;
 }
 
@@ -100,10 +133,12 @@ static enum argtype modeIndirect(struct simak65_cpu *cpu, u8 *args)
 static enum argtype modeIndirectX(struct simak65_cpu *cpu, u8 *args)
 {
 	u16 addr;
+	u8 zp = addrmode_nextpc(cpu);
 
-	addr = addrmode_nextpc(cpu);
-	addr += cpu->reg.x;
-	addr &= 0xff;
+	/* Dummy access */
+	(void)bus_read(cpu, zp);
+
+	addr = (zp + cpu->reg.x) & 0xff;
 
 	args[0] = bus_read(cpu, addr);
 	args[1] = bus_read(cpu, (addr + 1) & 0xff);
@@ -113,17 +148,21 @@ static enum argtype modeIndirectX(struct simak65_cpu *cpu, u8 *args)
 	return arg_addr;
 }
 
-static enum argtype modeIndirectY(struct simak65_cpu *cpu, u8 *args)
+static enum argtype modeIndirectY(struct simak65_cpu *cpu, u8 *args, int writeBack)
 {
-	u16 zpAddr;
-	u16 addr;
+	u16 zpAddr, low, high, addr;
 
 	zpAddr = addrmode_nextpc(cpu);
 
-	addr = bus_read(cpu, zpAddr);
-	addr |= (u16)bus_read(cpu, (zpAddr + 1) & 0xff) << 8;
+	low = bus_read(cpu, zpAddr) + cpu->reg.y;
+	high = bus_read(cpu, (zpAddr + 1) & 0xff);
 
-	addr += cpu->reg.y;
+	if (writeBack || (low > 0xff)) {
+		/* Dummy access */
+		(void)bus_read(cpu, (high << 8) | (low & 0xff));
+	}
+
+	addr = (high << 8) + low;
 
 	args[0] = addr & 0xff;
 	args[1] = (addr >> 8) & 0xff;
@@ -135,17 +174,9 @@ static enum argtype modeIndirectY(struct simak65_cpu *cpu, u8 *args)
 
 static enum argtype modeRelative(struct simak65_cpu *cpu, u8 *args)
 {
-	s8 rel;
-	u16 addr;
+	args[0] = addrmode_nextpc(cpu);
 
-	rel = addrmode_nextpc(cpu);
-	addr = cpu->reg.pc;
-	addr += rel;
-
-	args[0] = addr & 0xff;
-	args[1] = (addr >> 8) & 0xff;
-
-	DEBUG("Relative mode, args: 0x%02x%02x = pc + rel: 0x%02x", args[1], args[0], rel);
+	DEBUG("Relative mode, args: 0x%02x", args[0]);
 
 	return arg_addr;
 }
@@ -162,7 +193,12 @@ static enum argtype modeZeropage(struct simak65_cpu *cpu, u8 *args)
 
 static enum argtype modeZeropageX(struct simak65_cpu *cpu, u8 *args)
 {
-	args[0] = addrmode_nextpc(cpu) + cpu->reg.x;
+	u8 zp = addrmode_nextpc(cpu);
+
+	/* Dummy access */
+	(void)bus_read(cpu, zp);
+
+	args[0] = zp + cpu->reg.x;
 	args[1] = 0;
 
 	DEBUG("Zero Page, X mode, args: 0x%02x%02x", args[1], args[0]);
@@ -172,12 +208,26 @@ static enum argtype modeZeropageX(struct simak65_cpu *cpu, u8 *args)
 
 static enum argtype modeZeropageY(struct simak65_cpu *cpu, u8 *args)
 {
-	args[0] = addrmode_nextpc(cpu) + cpu->reg.y;
+	u8 zp = addrmode_nextpc(cpu);
+
+	/* Dummy access */
+	(void)bus_read(cpu, zp);
+
+	args[0] = zp + cpu->reg.y;
 	args[1] = 0;
 
 	DEBUG("Zero Page, Y mode, args: 0x%02x%02x", args[1], args[0]);
 
 	return arg_addr;
+}
+
+static enum argtype modeJsr(struct simak65_cpu *cpu, u8 *args)
+{
+	/* Special mode, JSR is weird, has to do that manually */
+	(void)cpu;
+	(void)args;
+
+	return arg_none;
 }
 
 u8 addrmode_nextpc(struct simak65_cpu *cpu)
@@ -196,11 +246,12 @@ u8 addrmode_nextpc(struct simak65_cpu *cpu)
 	return data;
 }
 
-enum argtype addrmode_getArgs(struct simak65_cpu *cpu, u8 *args, enum addrmode mode)
+enum argtype addrmode_getArgs(struct simak65_cpu *cpu, u8 *args, const struct opinfo *op)
 {
 	enum argtype arg_type;
+	int wb = isWriteBack(op->opcode);
 
-	switch(mode) {
+	switch(op->mode) {
 		case mode_acc:
 			arg_type = modeAcc(cpu, args);
 			break;
@@ -210,11 +261,11 @@ enum argtype addrmode_getArgs(struct simak65_cpu *cpu, u8 *args, enum addrmode m
 			break;
 
 		case mode_abx:
-			arg_type = modeAbsoluteX(cpu, args);
+			arg_type = modeAbsoluteX(cpu, args, wb);
 			break;
 
 		case mode_aby:
-			arg_type = modeAbsoluteY(cpu, args);
+			arg_type = modeAbsoluteY(cpu, args, wb);
 			break;
 
 		case mode_imm:
@@ -234,7 +285,7 @@ enum argtype addrmode_getArgs(struct simak65_cpu *cpu, u8 *args, enum addrmode m
 			break;
 
 		case mode_iny:
-			arg_type = modeIndirectY(cpu, args);
+			arg_type = modeIndirectY(cpu, args, wb);
 			break;
 
 		case mode_rel:
@@ -251,6 +302,10 @@ enum argtype addrmode_getArgs(struct simak65_cpu *cpu, u8 *args, enum addrmode m
 
 		case mode_zpy:
 			arg_type = modeZeropageY(cpu, args);
+			break;
+
+		case mode_jsr:
+			arg_type = modeJsr(cpu, args);
 			break;
 
 		default:

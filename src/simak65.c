@@ -14,7 +14,7 @@ void simak65_step(struct simak65_cpu *cpu)
 	u8 args[2];
 
 	struct opinfo instruction = decode(addrmode_nextpc(cpu));
-	enum argtype argtype = addrmode_getArgs(cpu, args, instruction.mode);
+	enum argtype argtype = addrmode_getArgs(cpu, args, &instruction);
 	exec_execute(cpu, instruction.opcode, argtype, args);
 }
 

@@ -21,7 +21,7 @@ enum addrmode{
 	mode_acc, mode_abs, mode_abx, mode_aby,
 	mode_imm, mode_imp, mode_ind, mode_inx,
 	mode_iny, mode_rel, mode_zp, mode_zpx,
-	mode_zpy
+	mode_zpy, mode_jsr
 };
 
 struct opinfo {
