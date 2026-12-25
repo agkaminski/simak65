@@ -111,8 +111,8 @@ static enum argtype modeIndirectX(struct simak65_cpu *cpu, u8 *args)
 	addr += cpu->reg.x;
 	addr &= 0xff;
 
-	args[0] = cpu->bus.read(addr++);
-	args[1] = cpu->bus.read(addr);
+	args[0] = cpu->bus.read(addr);
+	args[1] = cpu->bus.read((addr + 1) & 0xff);
 
 	DEBUG("Indexed indirect mode, args: 0x%02x%02x from addr: 0x%04x", args[1], args[0], addr);
 
@@ -128,8 +128,8 @@ static enum argtype modeIndirectY(struct simak65_cpu *cpu, u8 *args)
 
 	zpAddr = addrmode_nextpc(cpu);
 
-	addr = cpu->bus.read(zpAddr++);
-	addr |= (u16)cpu->bus.read(zpAddr) << 8;
+	addr = cpu->bus.read(zpAddr);
+	addr |= (u16)cpu->bus.read((zpAddr + 1) & 0xff) << 8;
 
 	addr += cpu->reg.y;
 
