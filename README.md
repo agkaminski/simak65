@@ -122,13 +122,18 @@ a register has side effects.
 
 ### void simak65_init(struct simak65_cpu *cpu)
 
-Clears the cycle counter, releases the interrupt lines and resets the CPU. Call it once, before any other
-function. Zero the structure and set `bus` first, because the reset already uses the bus.
+Powers the CPU up: sets the registers, clears the cycle counter, releases the interrupt lines and performs
+a reset. Call it once, before any other function. Only `bus` has to be set first, because the reset already uses it.
+
+Afterwards `a`, `x` and `y` are 0, `sp` is `$fd`, the I and D flags are set and the other flags are clear. On the
+real CPU these values, except the I flag, are random after power-up. D is set on purpose, to expose programs that
+forget to execute `CLD`.
 
 ### void simak65_rst(struct simak65_cpu *cpu)
 
-Resets the CPU, which takes 7 cycles. It clears `a`, `x` and `y`, sets `sp` to `$ff`, clears all flags except I,
-and loads `pc` from the vector at `$fffc`. A pending NMI is dropped. The state of the IRQ and NMI lines is kept.
+Resets a running CPU, which takes 7 cycles. As on the NMOS 6502, it sets the I flag, decreases `sp` by 3 and loads
+`pc` from the vector at `$fffc`. The other registers and flags, D included, keep their values. A pending NMI is
+dropped. The state of the IRQ and NMI lines is kept.
 
 ### void simak65_step(struct simak65_cpu *cpu)
 
@@ -160,8 +165,7 @@ Both functions only set the line and don't use the bus, so they can be called fr
 - 65C02 instructions and behaviour are not simulated.
 - Interrupts are checked only between `simak65_step()` calls. A request made during an instruction is taken
   at the next step, regardless of the cycle it came in.
-- Reset gives the registers and flags fixed values (see `simak65_rst()`). The real NMOS CPU leaves A, X, Y and
-  the D flag as they were, so a program for real hardware must not rely on these values.
+- The register values after power-up are fixed (see `simak65_init()`), not random as on the real CPU.
 - There are no RDY and SO inputs.
 
 The library also prints a warning on `stderr` when the stack pointer or the program counter wraps around. This is
