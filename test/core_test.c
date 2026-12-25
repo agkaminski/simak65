@@ -16,6 +16,11 @@
 
 #define MAX_ACCESSES 16
 
+/* Targets of the vectors set by setup_vectors() */
+#define NMI_HANDLER 0x9011
+#define RST_HANDLER 0xa022
+#define IRQ_HANDLER 0xb033
+
 struct access {
 	char type;
 	uint16_t addr;
@@ -67,6 +72,7 @@ static void setup(void)
 	cpu.reg.pc = 0x0400;
 	cpu.reg.sp = 0xff;
 	cpu.reg.flags = 0;
+	cpu.irq_masked = 0;
 	cpu.cycles = 0;
 	accesses = 0;
 }
@@ -173,12 +179,14 @@ static int test_reset_bus(void)
 	return 0;
 }
 
-static int check_interrupt_state(void (*interrupt)(struct simak65_cpu *), uint16_t target)
+static int check_interrupt_state(void (*interrupt)(struct simak65_cpu *, int), uint16_t target)
 {
 	setup_vectors();
 	cpu.reg.pc = 0x1234;
 	cpu.reg.flags = FLAG_CARRY;
-	interrupt(&cpu);
+	interrupt(&cpu, 1);
+	CHECK(accesses == 0); /* Only the line changes, step does the rest */
+	simak65_step(&cpu);
 	CHECK(cpu.reg.pc == target);
 	CHECK(cpu.reg.sp == 0xfc);
 	CHECK(mem[0x01ff] == 0x12);
@@ -189,12 +197,13 @@ static int check_interrupt_state(void (*interrupt)(struct simak65_cpu *), uint16
 	return 0;
 }
 
-static int check_interrupt_bus(void (*interrupt)(struct simak65_cpu *), uint16_t vector)
+static int check_interrupt_bus(void (*interrupt)(struct simak65_cpu *, int), uint16_t vector)
 {
 	setup_vectors();
 	cpu.reg.pc = 0x1234;
 	mem[0x1234] = 0xea;
-	interrupt(&cpu);
+	interrupt(&cpu, 1);
+	simak65_step(&cpu);
 	CHECK(accesses == 7);
 	CHECK(is_access(0, 'r', 0x1234, 0xea));
 	CHECK(is_access(1, 'r', 0x1234, 0xea));
@@ -226,6 +235,194 @@ static int test_nmi_bus(void)
 	return check_interrupt_bus(simak65_nmi, 0xfffa);
 }
 
+/* Program at $0400 and handlers filled with NOPs, I set or clear */
+static void setup_program(uint8_t flags)
+{
+	setup_vectors();
+	memset(&mem[0x0400], 0xea, 16);
+	memset(&mem[IRQ_HANDLER], 0xea, 16);
+	memset(&mem[NMI_HANDLER], 0xea, 16);
+	memset(&mem[RST_HANDLER], 0xea, 16);
+	cpu.reg.flags = flags;
+	cpu.irq_masked = flags & FLAG_IRQD;
+}
+
+static int test_irq_masked(void)
+{
+	setup_program(FLAG_IRQD);
+	simak65_irq(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x0401);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x0402);
+	return 0;
+}
+
+static int test_irq_released(void)
+{
+	setup_program(0);
+	simak65_irq(&cpu, 1);
+	simak65_irq(&cpu, 0);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x0401);
+	return 0;
+}
+
+/* The handler runs with the line still active, IRQ comes back right after RTI */
+static int test_irq_level(void)
+{
+	setup_program(0);
+	mem[IRQ_HANDLER + 1] = 0x40; /* RTI */
+	simak65_irq(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == IRQ_HANDLER);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == IRQ_HANDLER + 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x0400);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == IRQ_HANDLER);
+	return 0;
+}
+
+static int test_nmi_not_masked(void)
+{
+	setup_program(FLAG_IRQD);
+	simak65_nmi(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == NMI_HANDLER);
+	return 0;
+}
+
+static int test_nmi_edge(void)
+{
+	setup_program(0);
+	simak65_nmi(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == NMI_HANDLER);
+
+	/* Neither holding the line nor releasing it is an edge */
+	simak65_nmi(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == NMI_HANDLER + 1);
+	simak65_nmi(&cpu, 0);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == NMI_HANDLER + 2);
+
+	simak65_nmi(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == NMI_HANDLER);
+	return 0;
+}
+
+static int test_nmi_pulse(void)
+{
+	setup_program(0);
+	simak65_nmi(&cpu, 1);
+	simak65_nmi(&cpu, 0);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == NMI_HANDLER);
+	return 0;
+}
+
+static int test_nmi_priority(void)
+{
+	setup_program(0);
+	mem[NMI_HANDLER] = 0x40; /* RTI */
+	simak65_irq(&cpu, 1);
+	simak65_nmi(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == NMI_HANDLER);
+	simak65_step(&cpu); /* IRQ is masked in the NMI handler */
+	CHECK(cpu.reg.pc == 0x0400);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == IRQ_HANDLER);
+	return 0;
+}
+
+static int test_cli_delay(void)
+{
+	setup_program(FLAG_IRQD);
+	mem[0x0400] = 0x58; /* CLI */
+	simak65_irq(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x0401);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x0402);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == IRQ_HANDLER);
+	return 0;
+}
+
+/* IRQ gets in after SEI, but the pushed flags already have I set */
+static int test_sei_delay(void)
+{
+	setup_program(FLAG_IRQD);
+	mem[0x0400] = 0x58; /* CLI */
+	mem[0x0401] = 0x78; /* SEI */
+	simak65_irq(&cpu, 1);
+	simak65_step(&cpu);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x0402);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == IRQ_HANDLER);
+	CHECK(mem[0x01fd] == (FLAG_ONE | FLAG_IRQD));
+	return 0;
+}
+
+static int test_plp_clear_delay(void)
+{
+	setup_program(FLAG_IRQD);
+	mem[0x0400] = 0x28; /* PLP */
+	cpu.reg.sp = 0xfe;
+	mem[0x01ff] = 0;
+	simak65_irq(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x0401);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == 0x0402);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == IRQ_HANDLER);
+	return 0;
+}
+
+static int test_plp_set_delay(void)
+{
+	setup_program(0);
+	mem[0x0400] = 0x28; /* PLP */
+	cpu.reg.sp = 0xfe;
+	mem[0x01ff] = FLAG_IRQD;
+	simak65_step(&cpu);
+	simak65_irq(&cpu, 1);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == IRQ_HANDLER);
+	return 0;
+}
+
+static int test_reset_irq_line(void)
+{
+	setup_program(0);
+	simak65_irq(&cpu, 1);
+	simak65_rst(&cpu);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == RST_HANDLER + 1);
+	return 0;
+}
+
+static int test_init_clears_lines(void)
+{
+	setup_program(0);
+	simak65_irq(&cpu, 1);
+	simak65_nmi(&cpu, 1);
+	simak65_init(&cpu);
+	mem[RST_HANDLER] = 0x58; /* CLI */
+	simak65_step(&cpu);
+	simak65_step(&cpu);
+	simak65_step(&cpu);
+	CHECK(cpu.reg.pc == RST_HANDLER + 3);
+	return 0;
+}
+
 static const struct {
 	const char *name;
 	int (*run)(void);
@@ -242,6 +439,19 @@ static const struct {
 	{ "NMI stack, flags, vector and cycle count", test_nmi_state },
 	{ "IRQ bus sequence", test_irq_bus },
 	{ "NMI bus sequence", test_nmi_bus },
+	{ "IRQ waits while I is set", test_irq_masked },
+	{ "IRQ released before it is taken is lost", test_irq_released },
+	{ "IRQ repeats as long as the line is active", test_irq_level },
+	{ "NMI ignores the I flag", test_nmi_not_masked },
+	{ "NMI is taken once per edge", test_nmi_edge },
+	{ "NMI pulse is remembered", test_nmi_pulse },
+	{ "NMI goes before IRQ", test_nmi_priority },
+	{ "IRQ is taken one instruction after CLI", test_cli_delay },
+	{ "IRQ can still be taken right after SEI", test_sei_delay },
+	{ "IRQ is taken one instruction after PLP clears I", test_plp_clear_delay },
+	{ "IRQ can still be taken right after PLP sets I", test_plp_set_delay },
+	{ "reset masks an active IRQ line", test_reset_irq_line },
+	{ "init clears the IRQ and NMI lines", test_init_clears_lines },
 };
 
 int main(void)
