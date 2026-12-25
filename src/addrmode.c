@@ -93,8 +93,11 @@ static enum argtype modeIndirect(struct simak65_cpu *cpu, u8 *args)
 	addr = addrmode_nextpc(cpu);
 	addr |= (u16)addrmode_nextpc(cpu) << 8;
 
-	args[0] = cpu->bus.read(addr++);
-	args[1] = cpu->bus.read(addr);
+	/* This mode is used only by the indirect JMP. Reproduce the NMOS page wrap
+	 * when the pointer is at $xxFF bug. Should be compiled out if support for
+	 * the 65C02 is developed */
+	args[0] = cpu->bus.read(addr);
+	args[1] = cpu->bus.read((addr & 0xff00) | ((addr + 1) & 0xff));
 
 	DEBUG("Indirect mode, args: 0x%02x%02x from addr: 0x%04x", args[1], args[0], addr);
 
