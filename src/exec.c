@@ -1123,7 +1123,7 @@ void exec_rst(struct simak65_cpu *cpu)
 	cpu->reg.a = 0;
 	cpu->reg.x = 0;
 	cpu->reg.y = 0;
-	cpu->reg.flags = FLAG_ONE;
+	cpu->reg.flags = FLAG_ONE | FLAG_IRQD;
 	cpu->reg.sp = 0xff;
 
 	cpu->reg.pc = cpu->bus.read(RST_VECTOR);

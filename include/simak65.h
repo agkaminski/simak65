@@ -37,7 +37,7 @@ void simak65_nmi(struct simak65_cpu *cpu);
 /* Execute interrupt */
 void simak65_irq(struct simak65_cpu *cpu);
 
-/* Perform core initialization (excluding CPU reset) */
+/* Perform core initialization */
 void simak65_init(struct simak65_cpu *cpu);
 
 #endif /* SIMAK65_H_ */
