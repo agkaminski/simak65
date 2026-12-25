@@ -5,23 +5,25 @@ DEBUG := -DNDEBUG
 INSTALL_PATH := /usr/local
 
 LIB = libsimak65.a
-HEADER = simak65.h
-OBJ = addrmode.o alu.o decoder.o exec.o simak65.o
+HEADER = include/simak65.h
+OBJ = $(addprefix build/, addrmode.o alu.o decoder.o exec.o simak65.o)
 
-%.o: %.c
-	$(CC) -c -o $@ $< $(CFLAGS) $(VERSION) $(DEBUG) -I.
+all: $(LIB)
+
+build/%.o: src/%.c
+	@mkdir -p $(@D)
+	$(CC) -c -o $@ $< $(CFLAGS) $(VERSION) $(DEBUG) -MMD -MP -Iinclude -Isrc
 
 $(LIB): $(OBJ)
 	$(AR) rcs $@ $^
-
-all: $(LIB)
 
 install:
 	cp $(LIB) $(INSTALL_PATH)/lib/
 	cp $(HEADER) $(INSTALL_PATH)/include/
 
 clean:
-	rm -f *.o $(LIB)
+	rm -rf build $(LIB)
 
-.PHONY: clean
-.PHONY: install
+-include $(OBJ:.o=.d)
+
+.PHONY: all install clean

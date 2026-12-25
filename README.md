@@ -9,6 +9,11 @@ invalid opcodes are decoded as `nop`.
 There are no dependencies, only `make` and `gcc` are needed. Simply type `make` to build the library.
 It can be installed to `/usr/local/lib` via `sudo make install`, along with the api header (to `/usr/local/include`).
 
+## Repository layout
+
+- `include` - public API header,
+- `src` - library sources and internal headers.
+
 ## API
 
 Library interface is available in `simak65.h` header.
