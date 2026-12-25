@@ -130,7 +130,7 @@ static void exec_bcc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	s8 rel = (s8)args[0];
 
 	if (!(cpu->reg.flags & FLAG_CARRY)) {
-		DEBUG("BCC branch taken, new pc 0x%04x", addr);
+		DEBUG("BCC branch taken");
 		exec_jumpRel(cpu, rel);
 	}
 	else {
@@ -144,7 +144,7 @@ static void exec_bcs(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	s8 rel = (s8)args[0];
 
 	if (cpu->reg.flags & FLAG_CARRY) {
-		DEBUG("BCS branch taken, new pc 0x%04x", addr);
+		DEBUG("BCS branch taken");
 		exec_jumpRel(cpu, rel);
 	}
 	else {
@@ -158,7 +158,7 @@ static void exec_beq(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	s8 rel = (s8)args[0];
 
 	if (cpu->reg.flags & FLAG_ZERO) {
-		DEBUG("BEQ branch taken, new pc 0x%04x", addr);
+		DEBUG("BEQ branch taken");
 		exec_jumpRel(cpu, rel);
 	}
 	else {
@@ -190,7 +190,7 @@ static void exec_bmi(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	s8 rel = (s8)args[0];
 
 	if (cpu->reg.flags & FLAG_SIGN) {
-		DEBUG("BMI branch taken, new pc 0x%04x", addr);
+		DEBUG("BMI branch taken");
 		exec_jumpRel(cpu, rel);
 	}
 	else {
@@ -204,7 +204,7 @@ static void exec_bne(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	s8 rel = (s8)args[0];
 
 	if (!(cpu->reg.flags & FLAG_ZERO)) {
-		DEBUG("BNE branch taken, new pc 0x%04x", addr);
+		DEBUG("BNE branch taken");
 		exec_jumpRel(cpu, rel);
 	}
 	else {
@@ -218,7 +218,7 @@ static void exec_bpl(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	s8 rel = (s8)args[0];
 
 	if (!(cpu->reg.flags & FLAG_SIGN)) {
-		DEBUG("BPL branch taken, new pc 0x%04x", addr);
+		DEBUG("BPL branch taken");
 		exec_jumpRel(cpu, rel);
 	}
 	else {
@@ -259,7 +259,7 @@ static void exec_bvc(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	s8 rel = (s8)args[0];
 
 	if (!(cpu->reg.flags & FLAG_OVRF)) {
-		DEBUG("BVC branch taken, new pc 0x%04x", addr);
+		DEBUG("BVC branch taken");
 		exec_jumpRel(cpu, rel);
 	}
 	else {
@@ -273,7 +273,7 @@ static void exec_bvs(struct simak65_cpu *cpu, enum argtype argtype, u8 *args)
 	s8 rel = (s8)args[0];
 
 	if (cpu->reg.flags & FLAG_OVRF) {
-		DEBUG("BVS branch taken, new pc 0x%04x", addr);
+		DEBUG("BVS branch taken");
 		exec_jumpRel(cpu, rel);
 	}
 	else {
@@ -1012,11 +1012,8 @@ void exec_rst(struct simak65_cpu *cpu)
 	(void)bus_read(cpu, 0x0100 | (cpu->reg.sp - 1));
 	(void)bus_read(cpu, 0x0100 | (cpu->reg.sp - 2));
 
-	cpu->reg.a = 0;
-	cpu->reg.x = 0;
-	cpu->reg.y = 0;
-	cpu->reg.flags = FLAG_ONE | FLAG_IRQD;
-	cpu->reg.sp = 0xff;
+	cpu->reg.flags |= FLAG_ONE | FLAG_IRQD;
+	cpu->reg.sp -= 3;
 
 	cpu->reg.pc = bus_read(cpu, RST_VECTOR);
 	cpu->reg.pc |= (u16)bus_read(cpu, RST_VECTOR + 1) << 8;

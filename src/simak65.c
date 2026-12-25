@@ -54,10 +54,19 @@ void simak65_irq(struct simak65_cpu *cpu, int state)
 
 void simak65_init(struct simak65_cpu *cpu)
 {
+	cpu->reg.a = 0;
+	cpu->reg.x = 0;
+	cpu->reg.y = 0;
+	cpu->reg.pc = 0;
+	cpu->reg.sp = 0;
+	cpu->reg.flags = FLAG_ONE | FLAG_BCD; /* To make programmer life not so easy */
+
 	cpu->cycles = 0;
+
 	cpu->irq_masked = 1;
 	cpu->irq_line = 0;
 	cpu->nmi_pending = 0;
 	cpu->nmi_line = 0;
+
 	exec_rst(cpu);
 }
