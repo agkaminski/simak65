@@ -1,4 +1,5 @@
 *.o
 *.a
+build/
 .vscode
 .DS_STORE
